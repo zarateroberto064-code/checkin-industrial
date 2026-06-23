@@ -1,0 +1,178 @@
+════════════════════════════════════════════════════════════════
+   MANUAL DE ERRORES — CHECKIN INDUSTRIAL (checkin2)
+   CiberVenta IA · Servidor 138.199.211.1 · Cliente: Ing. Freddy
+════════════════════════════════════════════════════════════════
+
+
+────────────────────────────────────────────────────────────────
+ERROR 1 — node-cron v4 incompatible con el servidor
+────────────────────────────────────────────────────────────────
+SÍNTOMA:
+  El cron de apertura/cierre automático de turno no se ejecutaba
+  o fallaba de forma inconsistente.
+
+CAUSA:
+  node-cron v4 requiere Node.js 20+. El servidor corre Node
+  18.19.1. Instalar la versión más reciente sin verificar
+  compatibilidad rompe la programación de tareas.
+
+SOLUCIÓN:
+  npm install node-cron@3 --save
+  (nunca instalar @latest a ciegas en este servidor)
+
+REGLA — NUNCA HACER:
+  Nunca instalar la última versión de una librería sin verificar
+  la versión de Node.js del servidor primero. node --version
+  antes de cualquier npm install de una librería con dependencia
+  de versión de Node.
+
+
+────────────────────────────────────────────────────────────────
+ERROR 2 — Confusión entre hora de apertura del turno y hora
+oficial de puntualidad
+────────────────────────────────────────────────────────────────
+SÍNTOMA:
+  Empleados marcados con retardo/falta cuando llegaban a tiempo
+  según el reloj real del negocio.
+
+CAUSA:
+  El cron abre el turno a las 06:45 (margen por tráfico de
+  camión del personal), pero la hora OFICIAL de puntualidad
+  es las 07:00. Sin diferenciar ambos conceptos en el código,
+  el sistema calculaba retardos desde la hora de apertura
+  (06:45) en vez de la hora oficial (07:00).
+
+SOLUCIÓN APLICADA:
+  Separar explícitamente en la tabla turnos:
+    hora_inicio = 07:00 (oficial, para cálculo de retardo)
+    apertura_cron = 06:45 (solo abre el sistema, no es referencia)
+    tolerancia = 10 minutos → Puntual: 07:00-07:10
+    limite_retardo = 30 minutos → Retardo: 07:10-07:30
+    Falta: después de 07:30
+
+REGLA — NUNCA HACER:
+  Nunca asumir que "hora en que el sistema abre" es lo mismo
+  que "hora oficial de puntualidad". Confirmar ambos valores
+  por separado con el cliente antes de programar el cron.
+
+
+────────────────────────────────────────────────────────────────
+ERROR 3 — Switch de Tiempo Extra se reseteaba al reiniciar PM2
+────────────────────────────────────────────────────────────────
+SÍNTOMA:
+  Si PM2 reiniciaba el proceso checkin2 (por caída, deploy,
+  o reinicio del servidor), el switch de "Tiempo Extra" volvía
+  a su estado apagado por defecto, aunque Freddy lo hubiera
+  activado manualmente antes.
+
+CAUSA:
+  tiempoExtraActivo vivía solo como variable en RAM (memoria),
+  sin persistencia en base de datos. Blindaje RAM volátil
+  (regla del Doc Maestro) no se aplicó a esta variable en
+  particular cuando se construyó.
+
+SOLUCIÓN APLICADA:
+  1. Columna nueva: ALTER TABLE config ADD COLUMN
+     tiempo_extra_activo BOOLEAN NOT NULL DEFAULT false;
+  2. cargarConfig() lee tiempo_extra_activo de la BD al arrancar
+     (parte del patrón initDB() → cargarEstadoDesdeDB() → listen())
+  3. El endpoint toggle ahora es async y escribe el nuevo estado
+     en la BD en cada cambio, no solo en RAM.
+  4. El cron de cierre automático de turno también persiste
+     false en la BD al cerrar el día (apaga tiempo extra
+     automáticamente al cerrar, sin que alguien lo olvide).
+
+REGLA — NUNCA HACER:
+  Nunca dejar una variable de estado operativo solo en RAM si
+  el cliente depende de que sobreviva un reinicio. Todo switch
+  manual visible en el panel del jefe debe persistir en BD desde
+  el día que se construye, no como mejora posterior.
+
+
+────────────────────────────────────────────────────────────────
+ERROR 4 — Falsos registros de "FALTA" por turnos manuales
+duplicados (no era bug de código)
+────────────────────────────────────────────────────────────────
+SÍNTOMA:
+  Delia reportó por WhatsApp empleados marcando "entrada" después
+  de que el turno ya había cerrado (15:30), con error
+  "NO RECONOCIDO" para una empleada específica.
+
+CAUSA REAL (tras diagnóstico completo en BD):
+  El cron funcionó perfecto: abrió a las 06:45:00 y cerró a las
+  15:30:00 exactos, como estaba programado. El problema fue que
+  alguien con acceso al panel abrió manualmente sesiones de turno
+  ADICIONALES fuera del horario programado (una duplicada a las
+  06:45:34, y otra a las 15:41:11 que nunca se cerró). Todos los
+  "FALTA" pertenecían a esa última sesión manual sin cerrar —
+  comportamiento de operador, no falla de software.
+
+SOLUCIÓN APLICADA (diagnóstico, sin cambio de código todavía):
+  Se usaron los timestamps exactos de la BD como evidencia para
+  aclarar con Delia/Ing. Freddy que el sistema operó correctamente.
+
+PENDIENTE ESTRUCTURAL (no resuelto, decisión de negocio pendiente):
+  Bloquear la apertura de sesiones de turno duplicadas o fuera de
+  horario desde el panel — pendiente de confirmar con el cliente
+  cuáles son las reglas exactas que debe permitir/bloquear antes
+  de programar la restricción.
+
+REGLA — NUNCA HACER:
+  Nunca asumir que un reporte de "esto salió mal" es automáticamente
+  un bug de código. Siempre revisar primero los timestamps reales
+  en BD antes de tocar una sola línea de server.js. Diagnosticar
+  con datos, no con la descripción del síntoma únicamente.
+
+
+────────────────────────────────────────────────────────────────
+ERROR 5 — Credenciales de PostgreSQL hardcodeadas en server.js
+────────────────────────────────────────────────────────────────
+SÍNTOMA:
+  Ninguno visible — el sistema funcionaba estable. El problema
+  era de seguridad/buena práctica, no de funcionamiento.
+
+CAUSA:
+  server.js tenía usuario, host, base de datos y password de
+  PostgreSQL escritos directamente como texto fijo dentro del
+  código, sin usar dotenv. No existía archivo .env en el proyecto.
+
+SOLUCIÓN APLICADA (23 jun 2026, antes de subir el proyecto a Git):
+  1. npm install dotenv --save
+  2. require('dotenv').config(); agregado al inicio de server.js
+  3. Archivo .env creado con las credenciales reales
+  4. new Pool({...}) modificado para leer
+     process.env.DB_USER || 'valor_respaldo', etc.
+  5. pm2 restart checkin2 + verificación de logs
+     ("injected env (5) from .env" confirmado) antes de continuar.
+
+REGLA — NUNCA HACER:
+  Nunca escribir credenciales directamente en server.js, sin
+  excepción, desde la primera versión de cualquier proyecto nuevo.
+  Si se encuentra un sistema existente con este problema, corregirlo
+  ANTES de cualquier otra tarea relacionada con ese archivo —
+  no esperar a que se vaya a subir a Git para notarlo.
+
+
+────────────────────────────────────────────────────────────────
+CHECKLIST DE DEPLOY — CHECKIN INDUSTRIAL
+────────────────────────────────────────────────────────────────
+
+  [ ] node --version verificado antes de instalar libs con
+      dependencia de versión (ej. node-cron)
+  [ ] Hora oficial de puntualidad confirmada por separado de
+      la hora de apertura del cron
+  [ ] Todo switch manual visible en panel persiste en BD,
+      no solo en RAM
+  [ ] Ante reporte de "salió mal", revisar timestamps en BD
+      antes de tocar código
+  [ ] .env existe y dotenv está cargado — cero credenciales
+      hardcodeadas en server.js
+  [ ] pm2 logs confirma "injected env" tras cualquier cambio
+      de configuración
+  [ ] cron probado en vivo al menos un ciclo completo antes
+      de considerar el deploy cerrado
+
+
+════════════════════════════════════════════════════════════════
+   FIN DEL MANUAL DE ERRORES — CHECKIN INDUSTRIAL
+════════════════════════════════════════════════════════════════

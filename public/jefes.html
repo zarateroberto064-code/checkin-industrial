@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>CheckIn Monitor — Supervisores</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@400;500;600;700&family=Share+Tech+Mono&family=Exo+2:wght@300;400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#000;--s1:#0a0a0a;--s2:#111;--s3:#1a1a1a;
+  --border:#222;--border2:#333;
+  --cyan:#00d4ff;--cyan2:#00a8cc;--cyan-glow:rgba(0,212,255,.15);
+  --green:#00ff88;--green-glow:rgba(0,255,136,.15);
+  --orange:#ff6b00;--orange-glow:rgba(255,107,0,.15);
+  --red:#ff2244;--red-glow:rgba(255,34,68,.15);
+  --text:#f0f0f0;--muted:#555;--muted2:#777;
+  --font:'Exo 2',sans-serif;--mono:'Share Tech Mono',monospace;--head:'Rajdhani',sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{background:var(--bg);color:var(--text);font-family:var(--font);min-height:100vh;overflow-x:hidden}
+body::before{content:'';position:fixed;inset:0;
+  background:radial-gradient(ellipse 80% 40% at 50% -10%,rgba(0,212,255,.05) 0%,transparent 70%),
+             radial-gradient(ellipse 30% 50% at 95% 80%,rgba(0,255,136,.03) 0%,transparent 60%);
+  pointer-events:none;z-index:0}
+
+/* ── HEADER ── */
+.hdr{position:sticky;top:0;z-index:200;background:rgba(0,0,0,.96);
+  border-bottom:1px solid var(--border2);backdrop-filter:blur(20px);
+  display:flex;align-items:center;padding:0 24px;height:60px;gap:16px}
+.hdr-logo{font-family:var(--head);font-size:24px;font-weight:700;letter-spacing:4px;color:var(--cyan);
+  text-shadow:0 0 20px rgba(0,212,255,.5)}
+.hdr-logo span{color:var(--muted2);font-weight:300}
+.hdr-badge{font-family:var(--mono);font-size:10px;letter-spacing:2px;padding:3px 10px;
+  border-radius:3px;background:rgba(255,34,68,.1);border:1px solid rgba(255,34,68,.3);
+  color:var(--red);text-transform:uppercase}
+.hdr-right{margin-left:auto;display:flex;align-items:center;gap:14px}
+.ws-wrap{display:flex;align-items:center;gap:6px;font-family:var(--mono);font-size:11px;color:var(--muted2)}
+.ws-dot{width:8px;height:8px;border-radius:50%;background:var(--red);transition:background .3s}
+.ws-dot.on{background:var(--green);box-shadow:0 0 10px var(--green)}
+.hdr-time{font-family:var(--mono);font-size:14px;color:var(--cyan);
+  background:rgba(0,212,255,.06);border:1px solid rgba(0,212,255,.2);
+  padding:5px 12px;border-radius:4px;letter-spacing:2px}
+.turno-info{font-family:var(--mono);font-size:11px;color:var(--green);
+  background:rgba(0,255,136,.06);border:1px solid rgba(0,255,136,.2);
+  padding:5px 12px;border-radius:4px;display:none}
+.turno-info.visible{display:block}
+.te-toggle{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;
+  letter-spacing:1px;padding:5px 12px;border-radius:4px;cursor:pointer;user-select:none;
+  background:rgba(255,255,255,.03);border:1px solid var(--border2);color:var(--muted2);
+  transition:all .3s}
+.te-toggle.on{background:rgba(255,107,0,.1);border-color:var(--orange);color:var(--orange)}
+.te-toggle.disabled{opacity:.35;cursor:not-allowed;pointer-events:none}
+.te-dot{width:7px;height:7px;border-radius:50%;background:var(--muted2);transition:all .3s}
+.te-toggle.on .te-dot{background:var(--orange);box-shadow:0 0 8px var(--orange)}
+
+/* ── CARDS ── */
+.cards-wrap{padding:20px 24px 0;display:grid;
+  grid-template-columns:repeat(4,1fr);gap:14px}
+@media(max-width:800px){.cards-wrap{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:400px){.cards-wrap{grid-template-columns:repeat(2,1fr);padding:14px}}
+
+.card{background:var(--s2);border:1px solid var(--border2);border-radius:10px;
+  padding:20px 18px;position:relative;overflow:hidden;transition:all .3s}
+.card::after{content:'';position:absolute;bottom:0;left:0;right:0;height:3px;
+  background:var(--accent-color,var(--cyan));opacity:.6}
+.card-val{font-family:var(--head);font-size:56px;font-weight:800;line-height:1;
+  margin-bottom:6px;transition:all .4s}
+.card-lbl{font-size:11px;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:var(--muted2)}
+.card-sub{font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:4px}
+
+.card.esperados{--accent-color:var(--cyan)}
+.card.esperados .card-val{color:var(--cyan)}
+.card.asistencias{--accent-color:var(--green)}
+.card.asistencias .card-val{color:var(--green)}
+.card.retardos{--accent-color:var(--orange)}
+.card.retardos .card-val{color:var(--orange)}
+.card.faltas{--accent-color:var(--red)}
+.card.faltas .card-val{color:var(--red)}
+
+.card-pulse{animation:cardPulse .6s ease}
+@keyframes cardPulse{0%{transform:scale(1)}50%{transform:scale(1.03)}100%{transform:scale(1)}}
+
+/* ── SEMÁFORO GRANDE ── */
+.sem-strip{margin:16px 24px 0;background:var(--s2);border:1px solid var(--border2);
+  border-radius:10px;padding:16px 20px;display:flex;align-items:center;gap:16px;
+  min-height:80px;transition:all .4s;position:relative;overflow:hidden}
+.sem-strip::before{content:'';position:absolute;inset:0;opacity:0;transition:opacity .4s;pointer-events:none}
+.sem-strip.verde::before{background:linear-gradient(90deg,rgba(0,255,136,.08) 0%,transparent 60%)}
+.sem-strip.naranja::before{background:linear-gradient(90deg,rgba(255,107,0,.08) 0%,transparent 60%)}
+.sem-strip.rojo::before{background:linear-gradient(90deg,rgba(255,34,68,.08) 0%,transparent 60%)}
+.sem-strip.verde::before,.sem-strip.naranja::before,.sem-strip.rojo::before{opacity:1}
+
+.sem-orb{width:52px;height:52px;border-radius:50%;border:2px solid var(--border2);
+  display:flex;align-items:center;justify-content:center;font-size:22px;
+  flex-shrink:0;transition:all .4s}
+.sem-strip.verde  .sem-orb{border-color:var(--green);box-shadow:0 0 24px var(--green-glow);background:rgba(0,255,136,.08)}
+.sem-strip.naranja .sem-orb{border-color:var(--orange);box-shadow:0 0 24px var(--orange-glow);background:rgba(255,107,0,.08)}
+.sem-strip.rojo   .sem-orb{border-color:var(--red);box-shadow:0 0 24px var(--red-glow);background:rgba(255,34,68,.08)}
+
+.sem-content{flex:1;min-width:0}
+.sem-nombre{font-family:var(--head);font-size:22px;font-weight:700;letter-spacing:2px;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .3s}
+.sem-strip.verde  .sem-nombre{color:var(--green)}
+.sem-strip.naranja .sem-nombre{color:var(--orange)}
+.sem-strip.rojo   .sem-nombre{color:var(--red)}
+.sem-meta{font-family:var(--mono);font-size:11px;color:var(--muted2);margin-top:3px}
+.sem-hora{font-family:var(--mono);font-size:20px;color:var(--cyan);
+  flex-shrink:0;letter-spacing:2px}
+.sem-estado-badge{flex-shrink:0;font-family:var(--mono);font-size:11px;
+  padding:4px 12px;border-radius:3px;letter-spacing:2px;font-weight:600}
+.sem-strip.verde  .sem-estado-badge{background:rgba(0,255,136,.12);color:var(--green);border:1px solid rgba(0,255,136,.3)}
+.sem-strip.naranja .sem-estado-badge{background:rgba(255,107,0,.12);color:var(--orange);border:1px solid rgba(255,107,0,.3)}
+.sem-strip.rojo   .sem-estado-badge{background:rgba(255,34,68,.12);color:var(--red);border:1px solid rgba(255,34,68,.3)}
+
+/* ── LAYOUT PRINCIPAL ── */
+.main{display:grid;grid-template-columns:1fr 320px;gap:16px;padding:16px 24px 24px;align-items:start}
+@media(max-width:1000px){.main{grid-template-columns:1fr}}
+
+/* ── TABLA ── */
+.tbl-wrap{background:var(--s2);border:1px solid var(--border2);border-radius:10px;overflow:hidden}
+.tbl-hdr{display:flex;align-items:center;justify-content:space-between;
+  padding:14px 18px;border-bottom:1px solid var(--border);background:var(--s3)}
+.tbl-title{font-family:var(--head);font-size:13px;font-weight:700;letter-spacing:2px;
+  text-transform:uppercase;color:var(--muted2)}
+.tbl-count{font-family:var(--mono);font-size:11px;color:var(--cyan)}
+.tbl-scroll{overflow-x:auto;max-height:calc(100vh - 340px);overflow-y:auto;
+  scrollbar-width:thin;scrollbar-color:var(--border2) transparent}
+table{width:100%;border-collapse:collapse}
+thead{position:sticky;top:0;z-index:10}
+thead th{padding:10px 14px;font-family:var(--head);font-size:10px;font-weight:700;
+  letter-spacing:2px;text-transform:uppercase;color:var(--muted);
+  border-bottom:1px solid var(--border);text-align:left;background:var(--s3)}
+tbody tr{border-bottom:1px solid var(--border);transition:background .15s;animation:rowIn .3s ease}
+@keyframes rowIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+tbody tr:hover{background:rgba(255,255,255,.02)}
+tbody tr:last-child{border-bottom:none}
+td{padding:11px 14px;font-size:13px}
+.td-mono{font-family:var(--mono);font-size:11px;color:var(--cyan)}
+.td-name{font-weight:600}
+.td-muted{color:var(--muted2);font-size:12px}
+
+.badge{display:inline-flex;align-items:center;gap:5px;padding:3px 10px;
+  border-radius:3px;font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:1px}
+.badge-dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.badge.puntual{background:rgba(0,255,136,.1);color:var(--green);border:1px solid rgba(0,255,136,.25)}
+.badge.retardo{background:rgba(255,107,0,.1);color:var(--orange);border:1px solid rgba(255,107,0,.25)}
+.badge.falta{background:rgba(255,34,68,.1);color:var(--red);border:1px solid rgba(255,34,68,.25)}
+.badge.anticipado{background:rgba(0,212,255,.1);color:var(--cyan);border:1px solid rgba(0,212,255,.25)}
+
+/* ── LOG LATERAL ── */
+.log-wrap{background:var(--s2);border:1px solid var(--border2);border-radius:10px;overflow:hidden}
+.log-hdr{padding:14px 18px;border-bottom:1px solid var(--border);background:var(--s3);
+  display:flex;align-items:center;justify-content:space-between}
+.log-title{font-family:var(--head);font-size:13px;font-weight:700;letter-spacing:2px;
+  text-transform:uppercase;color:var(--muted2)}
+.log-list{max-height:calc(100vh - 340px);overflow-y:auto;
+  scrollbar-width:thin;scrollbar-color:var(--border2) transparent}
+.log-item{display:flex;align-items:center;gap:10px;padding:10px 14px;
+  border-bottom:1px solid var(--border);animation:slideIn .3s ease}
+@keyframes slideIn{from{opacity:0;transform:translateX(8px)}to{opacity:1;transform:none}}
+.log-item:last-child{border-bottom:none}
+.log-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.log-dot.verde{background:var(--green);box-shadow:0 0 6px var(--green)}
+.log-dot.naranja{background:var(--orange);box-shadow:0 0 6px var(--orange)}
+.log-dot.rojo{background:var(--red);box-shadow:0 0 6px var(--red)}
+.log-info{flex:1;min-width:0}
+.log-nombre{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log-sub{font-family:var(--mono);font-size:10px;color:var(--muted2);margin-top:1px}
+.log-hora{font-family:var(--mono);font-size:10px;color:var(--cyan);flex-shrink:0}
+
+/* ── SIN TURNO ── */
+.no-turno{display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:60px 20px;text-align:center;gap:12px}
+.no-turno-icon{font-size:56px;opacity:.3}
+.no-turno-txt{font-family:var(--head);font-size:16px;letter-spacing:3px;
+  text-transform:uppercase;color:var(--muted)}
+.no-turno-sub{font-family:var(--mono);font-size:11px;color:var(--muted);margin-top:4px}
+
+/* ── TICKER INFERIOR ── */
+.ticker{position:fixed;bottom:0;left:0;right:0;height:32px;
+  background:rgba(0,0,0,.95);border-top:1px solid var(--border2);
+  display:flex;align-items:center;overflow:hidden;z-index:100}
+.ticker-label{font-family:var(--mono);font-size:10px;color:var(--cyan);
+  letter-spacing:2px;padding:0 16px;white-space:nowrap;border-right:1px solid var(--border2)}
+.ticker-track{flex:1;overflow:hidden;position:relative;height:100%}
+.ticker-inner{display:flex;align-items:center;gap:40px;
+  position:absolute;white-space:nowrap;animation:ticker 30s linear infinite;height:100%}
+.ticker-inner:hover{animation-play-state:paused}
+@keyframes ticker{0%{transform:translateX(100vw)}100%{transform:translateX(-100%)}}
+.ticker-item{font-family:var(--mono);font-size:11px;display:flex;align-items:center;gap:8px}
+.ticker-item.verde{color:var(--green)}
+.ticker-item.naranja{color:var(--orange)}
+.ticker-item.rojo{color:var(--red)}
+
+/* ── EMPTY ── */
+.empty{text-align:center;padding:40px 20px;color:var(--muted)}
+.empty-icon{font-size:40px;margin-bottom:10px;opacity:.3}
+.empty-text{font-size:12px;letter-spacing:1px;font-family:var(--mono)}
+
+@media(max-width:600px){
+  .cards-wrap{grid-template-columns:repeat(2,1fr);padding:12px}
+  .card-val{font-size:40px}
+  .hdr{padding:0 14px}
+  .hdr-logo{font-size:18px}
+  .main{padding:12px}
+  .sem-strip{margin:12px 12px 0}
+}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="hdr">
+  <div class="hdr-logo">CHECK<span>IN</span></div>
+  <div class="hdr-badge">SOLO LECTURA</div>
+  <div class="hdr-right">
+    <div class="turno-info" id="turno-info">—</div>
+    <div class="te-toggle" id="te-toggle" onclick="toggleTiempoExtra()">
+      <span class="te-dot"></span>
+      <span id="te-label">TIEMPO EXTRA</span>
+    </div>
+    <div class="ws-wrap">
+      <div class="ws-dot" id="ws-dot"></div>
+      <span id="ws-label">CONECTANDO</span>
+    </div>
+    <div class="hdr-time" id="hdr-time">00:00:00</div>
+  </div>
+</div>
+
+<!-- CARDS -->
+<div class="cards-wrap">
+  <div class="card esperados">
+    <div class="card-val" id="c-esperados">0</div>
+    <div class="card-lbl">Esperados</div>
+    <div class="card-sub" id="c-esperados-sub">Sin turno activo</div>
+  </div>
+  <div class="card asistencias">
+    <div class="card-val" id="c-asist">0</div>
+    <div class="card-lbl">Asistencias</div>
+    <div class="card-sub" id="c-asist-pct">0%</div>
+  </div>
+  <div class="card retardos">
+    <div class="card-val" id="c-retardos">0</div>
+    <div class="card-lbl">Retardos</div>
+    <div class="card-sub" id="c-retardos-pct">0%</div>
+  </div>
+  <div class="card faltas">
+    <div class="card-val" id="c-faltas">0</div>
+    <div class="card-lbl">Faltas</div>
+    <div class="card-sub" id="c-faltas-pct">0%</div>
+  </div>
+</div>
+
+<!-- SEMÁFORO STRIP -->
+<div class="sem-strip" id="sem-strip">
+  <div class="sem-orb" id="sem-orb">👁</div>
+  <div class="sem-content">
+    <div class="sem-nombre" id="sem-nombre">MONITOR EN ESPERA</div>
+    <div class="sem-meta" id="sem-meta">Conectado al feed en tiempo real — sin actividad reciente</div>
+  </div>
+  <div class="sem-hora" id="sem-hora" style="display:none"></div>
+  <div class="sem-estado-badge" id="sem-badge" style="display:none"></div>
+</div>
+
+<!-- MAIN LAYOUT -->
+<div class="main">
+
+  <!-- Tabla asistencias -->
+  <div class="tbl-wrap">
+    <div class="tbl-hdr">
+      <span class="tbl-title">Asistencias del turno</span>
+      <span class="tbl-count" id="tbl-count">0 registros</span>
+    </div>
+    <div class="tbl-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th><th>Nombre</th><th>Puesto</th>
+            <th>Entrada</th><th>Salida</th><th>Estado</th>
+          </tr>
+        </thead>
+        <tbody id="tbl-body">
+          <tr><td colspan="6">
+            <div class="no-turno">
+              <div class="no-turno-icon">⏳</div>
+              <div class="no-turno-txt">Sin turno activo</div>
+              <div class="no-turno-sub">Esperando señal del servidor...</div>
+            </div>
+          </td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Log lateral -->
+  <div class="log-wrap">
+    <div class="log-hdr">
+      <span class="log-title">Actividad reciente</span>
+      <span style="font-family:var(--mono);font-size:10px;color:var(--green)">● LIVE</span>
+    </div>
+    <div class="log-list" id="log-list">
+      <div class="empty">
+        <div class="empty-icon">📡</div>
+        <div class="empty-text">Sin actividad</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- TICKER -->
+<div class="ticker">
+  <div class="ticker-label">● LIVE</div>
+  <div class="ticker-track">
+    <div class="ticker-inner" id="ticker-inner">
+      <span style="color:var(--muted2);font-family:var(--mono);font-size:11px">
+        CheckIn Biométrico · Ciberventa IA · Monitor en tiempo real · Esperando actividad...
+      </span>
+    </div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════
+// ESTADO
+// ══════════════════════════════════════════
+let logItems = [];
+let tickerItems = [];
+
+// ══════════════════════════════════════════
+// RELOJ
+// ══════════════════════════════════════════
+setInterval(() => {
+  document.getElementById('hdr-time').textContent =
+    new Date().toLocaleTimeString('es-MX', { hour12: false });
+}, 1000);
+document.getElementById('hdr-time').textContent =
+  new Date().toLocaleTimeString('es-MX', { hour12: false });
+
+// ══════════════════════════════════════════
+// SOCKET
+// ══════════════════════════════════════════
+const socket = io({ transports: ['websocket'] });
+
+socket.on('connect', () => {
+  document.getElementById('ws-dot').classList.add('on');
+  document.getElementById('ws-label').textContent = 'EN LÍNEA';
+});
+
+socket.on('disconnect', () => {
+  document.getElementById('ws-dot').classList.remove('on');
+  document.getElementById('ws-label').textContent = 'DESCONECTADO';
+});
+
+// ══════════════════════════════════════════
+// TIEMPO EXTRA (switch manual)
+// ══════════════════════════════════════════
+let teActivo = false;
+let teDisponible = true;
+
+async function cargarTiempoExtra() {
+  try {
+    const r = await fetch('/api/tiempo-extra');
+    const data = await r.json();
+    teActivo = data.activo;
+    renderToggle();
+  } catch(e) {}
+}
+
+async function toggleTiempoExtra() {
+  if (!teDisponible) return;
+  try {
+    const r = await fetch('/api/tiempo-extra/toggle', { method: 'POST' });
+    const data = await r.json();
+    if (data.ok) { teActivo = data.activo; renderToggle(); }
+  } catch(e) {}
+}
+
+function renderToggle() {
+  const el  = document.getElementById('te-toggle');
+  const lbl = document.getElementById('te-label');
+  el.classList.toggle('on', teActivo);
+  el.classList.toggle('disabled', !teDisponible);
+  lbl.textContent = teActivo ? 'TIEMPO EXTRA: ON' : 'TIEMPO EXTRA';
+}
+
+socket.on('tiempo_extra_estado', (data) => {
+  teActivo = data.activo;
+  renderToggle();
+});
+
+cargarTiempoExtra();
+
+socket.on('checkin_estado', (data) => {
+  renderEstado(data);
+});
+
+socket.on('checkin_alerta', (data) => {
+  mostrarSemaforo(data);
+  agregarLog(data);
+  agregarTicker(data);
+  reproducirSonido(data.tipo);
+});
+
+// ══════════════════════════════════════════
+// RENDER ESTADO
+// ══════════════════════════════════════════
+function renderEstado(data) {
+  const { turnoActivo, turno, asistencias, resumen } = data;
+
+  teDisponible = turnoActivo;
+  renderToggle();
+
+  // Turno info header
+  const ti = document.getElementById('turno-info');
+  if (turnoActivo && turno) {
+    ti.textContent = `${turno.turno_nombre} · ${turno.hora_inicio}→${turno.hora_fin}`;
+    ti.classList.add('visible');
+  } else {
+    ti.classList.remove('visible');
+  }
+
+  // Cards
+  const esp   = resumen.esperados    || 0;
+  const asist = resumen.asistencias  || 0;
+  const ret   = resumen.retardos     || 0;
+  const falt  = resumen.faltas       || 0;
+  const pct   = n => esp > 0 ? Math.round(n/esp*100)+'%' : '0%';
+
+  animarCard('c-esperados', esp);
+  animarCard('c-asist',     asist);
+  animarCard('c-retardos',  ret);
+  animarCard('c-faltas',    falt);
+
+  document.getElementById('c-esperados-sub').textContent = turnoActivo ? 'empleados activos' : 'Sin turno activo';
+  document.getElementById('c-asist-pct').textContent     = pct(asist);
+  document.getElementById('c-retardos-pct').textContent  = pct(ret);
+  document.getElementById('c-faltas-pct').textContent    = pct(falt);
+
+  // Tabla
+  renderTabla(asistencias, turnoActivo);
+  document.getElementById('tbl-count').textContent =
+    `${(asistencias||[]).length} registros`;
+}
+
+function animarCard(id, val) {
+  const el = document.getElementById(id);
+  if (el.textContent !== String(val)) {
+    el.textContent = val;
+    el.closest('.card').classList.remove('card-pulse');
+    void el.closest('.card').offsetWidth;
+    el.closest('.card').classList.add('card-pulse');
+  }
+}
+
+function renderTabla(asistencias, turnoActivo) {
+  const tbody = document.getElementById('tbl-body');
+  if (!turnoActivo || !asistencias || !asistencias.length) {
+    tbody.innerHTML = `<tr><td colspan="6">
+      <div class="no-turno">
+        <div class="no-turno-icon">${turnoActivo ? '📋' : '⏳'}</div>
+        <div class="no-turno-txt">${turnoActivo ? 'Sin registros aún' : 'Sin turno activo'}</div>
+        <div class="no-turno-sub">Esperando primer check-in...</div>
+      </div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = asistencias.map(a => `
+    <tr>
+      <td class="td-mono">${a.emp_codigo}</td>
+      <td class="td-name">${a.emp_nombre}</td>
+      <td class="td-muted">${a.puesto || '—'}</td>
+      <td class="td-mono">${a.hora_entrada}</td>
+      <td class="td-mono">${a.hora_salida || '—'}</td>
+      <td>${badge(a.estado)}</td>
+    </tr>
+  `).join('');
+}
+
+function badge(estado) {
+  const labels = { puntual:'PUNTUAL', retardo:'RETARDO', falta:'FALTA', anticipado:'ANTICIPADO' };
+  return `<span class="badge ${estado}"><span class="badge-dot"></span>${labels[estado]||estado}</span>`;
+}
+
+// ══════════════════════════════════════════
+// SEMÁFORO
+// ══════════════════════════════════════════
+function mostrarSemaforo(data) {
+  const strip  = document.getElementById('sem-strip');
+  const orb    = document.getElementById('sem-orb');
+  const nombre = document.getElementById('sem-nombre');
+  const meta   = document.getElementById('sem-meta');
+  const hora   = document.getElementById('sem-hora');
+  const bdg    = document.getElementById('sem-badge');
+
+  strip.className = 'sem-strip ' + (data.tipo || 'rojo');
+
+  const iconos   = { verde:'✅', naranja:'⚠️', rojo:'❌' };
+  const etiquetas = { verde:'PUNTUAL', naranja:'RETARDO', rojo:'NO RECONOCIDO' };
+
+  orb.textContent    = iconos[data.tipo]    || '❌';
+  nombre.textContent = data.nombre          || data.mensaje || '—';
+  meta.textContent   = data.emp_codigo ? `${data.emp_codigo} · ${data.puesto||''}` : (data.mensaje||'');
+
+  if (data.horaEntrada) {
+    hora.style.display = 'block';
+    hora.textContent   = data.horaEntrada;
+  } else {
+    hora.style.display = 'none';
+  }
+
+  bdg.style.display  = 'block';
+  bdg.textContent    = etiquetas[data.tipo] || data.tipo || '';
+
+  setTimeout(() => {
+    strip.className    = 'sem-strip';
+    orb.textContent    = '👁';
+    nombre.textContent = 'MONITOR EN ESPERA';
+    meta.textContent   = 'Conectado al feed en tiempo real — sin actividad reciente';
+    hora.style.display = 'none';
+    bdg.style.display  = 'none';
+  }, 6000);
+}
+
+// ══════════════════════════════════════════
+// LOG
+// ══════════════════════════════════════════
+function agregarLog(data) {
+  logItems.unshift(data);
+  if (logItems.length > 40) logItems.pop();
+  renderLog();
+}
+
+function renderLog() {
+  const list = document.getElementById('log-list');
+  if (!logItems.length) {
+    list.innerHTML = `<div class="empty"><div class="empty-icon">📡</div><div class="empty-text">Sin actividad</div></div>`;
+    return;
+  }
+  list.innerHTML = logItems.map(item => `
+    <div class="log-item">
+      <div class="log-dot ${item.tipo}"></div>
+      <div class="log-info">
+        <div class="log-nombre">${item.nombre || item.mensaje || '—'}</div>
+        <div class="log-sub">${item.emp_codigo||''} ${item.estado ? '· '+item.estado.toUpperCase() : ''}</div>
+      </div>
+      <div class="log-hora">${item.horaEntrada || horaActual()}</div>
+    </div>
+  `).join('');
+}
+
+// ══════════════════════════════════════════
+// TICKER
+// ══════════════════════════════════════════
+function agregarTicker(data) {
+  tickerItems.unshift(data);
+  if (tickerItems.length > 20) tickerItems.pop();
+  renderTicker();
+}
+
+function renderTicker() {
+  const inner = document.getElementById('ticker-inner');
+  inner.innerHTML = tickerItems.map(item => {
+    const iconos = { verde:'✅', naranja:'⚠️', rojo:'❌' };
+    return `<span class="ticker-item ${item.tipo}">
+      ${iconos[item.tipo]||'·'} ${item.nombre||item.mensaje||'—'}
+      ${item.emp_codigo ? '· '+item.emp_codigo : ''}
+      ${item.horaEntrada ? '· '+item.horaEntrada : ''}
+    </span>`;
+  }).join('<span style="color:var(--border2);font-family:var(--mono)">◆</span>');
+}
+
+// ══════════════════════════════════════════
+// SONIDO
+// ══════════════════════════════════════════
+function reproducirSonido(tipo) {
+  try {
+    const ctx  = new (window.AudioContext || window.webkitAudioContext)();
+    const osc  = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    if (tipo === 'verde') {
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.setValueAtTime(1100, ctx.currentTime + 0.1);
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+      osc.start(); osc.stop(ctx.currentTime + 0.3);
+    } else if (tipo === 'naranja') {
+      osc.frequency.setValueAtTime(440, ctx.currentTime);
+      gain.gain.setValueAtTime(0.2, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+      osc.start(); osc.stop(ctx.currentTime + 0.4);
+    } else {
+      osc.frequency.setValueAtTime(220, ctx.currentTime);
+      gain.gain.setValueAtTime(0.3, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.5);
+      osc.start(); osc.stop(ctx.currentTime + 0.5);
+    }
+  } catch(e) {}
+}
+
+function horaActual() {
+  return new Date().toLocaleTimeString('es-MX', { hour:'2-digit', minute:'2-digit', hour12:false });
+}
+</script>
+</body>
+</html>
